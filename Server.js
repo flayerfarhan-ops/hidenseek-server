@@ -1,3 +1,4 @@
+// Fast position relay. It only passes messages between the players of one room.
 const http = require("http");
 const { WebSocketServer } = require("ws");
 
@@ -10,7 +11,7 @@ const server = http.createServer((req, res) => {
 });
 
 const wss = new WebSocketServer({ server, maxPayload: 2048 });
-const rooms = new Map();
+const rooms = new Map(); // room code -> Set of sockets
 
 function leave(ws) {
   if (!ws.room) return;
@@ -31,6 +32,11 @@ wss.on("connection", (ws) => {
     try { m = JSON.parse(data.toString()); } catch (e) { return; }
     if (!m || typeof m !== "object") return;
 
+    if (m.t === "ping") {
+      ws.send(JSON.stringify({ t: "pong", c: m.c }));
+      return;
+    }
+
     if (m.t === "join") {
       leave(ws);
       const room = String(m.room || "").slice(0, 12);
@@ -45,7 +51,7 @@ wss.on("connection", (ws) => {
     }
 
     if (m.t === "pos" && ws.room) {
-      m.u = ws.uid;
+      m.u = ws.uid;            // the server decides who the sender is
       const text = JSON.stringify(m);
       const set = rooms.get(ws.room);
       if (!set) return;
@@ -59,6 +65,7 @@ wss.on("connection", (ws) => {
   ws.on("error", () => leave(ws));
 });
 
+// every 25 seconds: drop dead connections and keep the others awake
 setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.isAlive) { ws.terminate(); continue; }
